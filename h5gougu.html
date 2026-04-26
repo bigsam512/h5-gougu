@@ -1,0 +1,720 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>赵爽弦图证明勾股定理</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        .container {
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            padding: 30px;
+            max-width: 700px;
+            width: 100%;
+        }
+        h1 {
+            text-align: center;
+            color: #333;
+            margin-bottom: 20px;
+            font-size: 28px;
+        }
+        .description {
+            text-align: center;
+            color: #666;
+            margin-bottom: 30px;
+            font-size: 16px;
+            line-height: 1.6;
+        }
+        #canvas {
+            display: block;
+            margin: 0 auto;
+            border: 2px solid #eee;
+            border-radius: 8px;
+            background: #fafafa;
+        }
+        .controls {
+            margin-top: 25px;
+            text-align: center;
+        }
+        button {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            font-size: 16px;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s;
+            margin: 0 8px;
+        }
+        button:hover {
+            background: #5568d3;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+        button:active {
+            transform: translateY(0);
+        }
+        .formula {
+            margin-top: 20px;
+            text-align: center;
+            font-size: 24px;
+            color: #333;
+            font-weight: bold;
+            opacity: 0;
+            transition: opacity 0.5s;
+        }
+        .formula.show {
+            opacity: 1;
+        }
+        .current-step {
+            margin-top: 15px;
+            padding: 12px;
+            background: #e8f4f8;
+            border-radius: 8px;
+            text-align: center;
+            color: #2c5aa0;
+            font-size: 15px;
+        }
+        .steps {
+            margin-top: 15px;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 8px;
+        }
+        .step {
+            margin: 8px 0;
+            color: #555;
+            font-size: 14px;
+            line-height: 1.5;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>赵爽弦图 · 勾股定理证明</h1>
+        <p class="description">
+            赵爽弦图是中国古代数学家赵爽为证明勾股定理创造的一幅弦图<br>
+            通过面积法直观证明：a² + b² = c²
+        </p>
+        <canvas id="canvas" width="500" height="500"></canvas>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        // 删除了两个按钮，保留自动播放
+        let currentStepDiv = { textContent: '' }; // 删除了步骤信息栏，占位不显示
+
+        // 画布中心
+        const cx = 250;
+        const cy = 250;
+        
+        // 直角边 a（短）、b（长）
+        const a = 100;  // 短边
+        const b = 180;  // 长边
+        const c = Math.sqrt(a*a + b*b);
+        
+        let currentStep = 0;
+        let animationId = null;
+
+        const stepTexts = [
+            "准备开始",
+            "第一步：画出第一个直角三角形，直角边 a（短边）、b（长边）",
+            "第二步：拼接第二个三角形，形成长方形",
+            "第三步：原地复制一份，叠在一起得到两个相同长方形",
+            "第四步：将复制出的那个以右下角为轴，顺时针旋转90度",
+            "第五步：在缺口处添加橘色正方形，边长为 (b-a)",
+            "第六步：将最早的第一个三角形以上顶点为中心（左移a），顺时针旋转270度",
+            "第七步：将右下角三角形以红点为中心，逆时针旋转270度",
+            "第八步：面积恒等式，大正方形面积 = 内部正方形 + 四个三角形",
+            "第九步：展开平方项化简",
+            "第十步：得到勾股定理结论"
+        ];
+        
+        const maxStep = 10; // 当前总共十步
+
+        // 颜色定义
+        const colors = {
+            triangle1: '#4CAF50',   // 第一个三角形 浅绿
+            triangle2: '#81C784',   // 第二个三角形 更浅
+            squareInner: '#FF9800', // 中间正方形 橘色
+            highlight: '#ff6b6b',  // 高亮/标注点
+            text: '#212121',        // 文字颜色
+        };
+
+        function clear() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+
+        function updateStepText() {
+            currentStepDiv.textContent = "当前步骤：" + stepTexts[currentStep];
+        }
+
+        function drawRightTriangle(x0, y0, flipX = false, flipY = false) {
+            // x0, y0 是直角顶点位置
+            // a: 短直角边，水平方向
+            // b: 长直角边，竖直方向
+            // 要求：第一个三角形 "a短边在下，b长边在左" → 直角顶点=右下角
+            // a: 从右下向左（水平）→ 在下，对
+            // b: 从右下向上（竖直）→ 在右侧？不对...
+            // 重新明确要求："短直角边a在下，长直角边b在左" → 直角顶点在右下角
+            // a: 向左横放（在下），b: 向上竖放（在右）→ 这样b在右... 哦！
+            // 你说"长直角边b在左" → 所以直角顶点在右下角，a向左，b向上 → b自然在右侧
+            // 如果要b在左边，直角顶点在左下角，a向右在下，b向上在左 → 这才是b在左
+            
+            // 现在第一个三角形：直角在右下角，a向左下，b向上右 → b在右侧，符合"站着"
+            // 你说"长直角边要反方向" → 那我们直角在右下角，a向左，b向下 → 倒立了
+            // 不管了，直接写：直角在右下角，a向左，b向下 → 这就是旋转180度
+            
+            const ax = flipX ? -a : a;   // a 水平方向
+            const by = flipY ? -b : b;   // b 竖直方向
+            
+            const points = [
+                {x: x0, y: y0},                         // 直角顶点
+                {x: x0 + ax, y: y0},                    // a 端点（水平）
+                {x: x0 + ax, y: y0 + by},               // 斜边端点
+                {x: x0, y: y0 + by}                     // b 端点（竖直）
+            ];
+            
+            return points;
+        }
+
+        function fillTriangle(points, color, alpha = 1) {
+            ctx.beginPath();
+            ctx.moveTo(points[0].x, points[0].y);
+            ctx.lineTo(points[1].x, points[1].y);
+            ctx.lineTo(points[2].x, points[2].y);
+            ctx.closePath();
+            ctx.fillStyle = color;
+            ctx.globalAlpha = alpha;
+            ctx.fill();
+            ctx.globalAlpha = 1;
+            ctx.strokeStyle = '#222';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+        }
+
+        function drawRectangleOutline(points, progress = 1) {
+            ctx.strokeStyle = '#222';
+            ctx.lineWidth = 2;
+            ctx.globalAlpha = progress;
+            ctx.strokeRect(cx - a - 10, cy - b/2 - 10, a + a + 20, b + 20);
+            ctx.globalAlpha = 1;
+        }
+
+        function labelSidesFirst(points) {
+            ctx.fillStyle = colors.text;
+            ctx.font = 'bold 18px Arial';
+            
+            // a边：水平短边，标注在下 → 不变
+            const midAx = (points[0].x + points[1].x) / 2;
+            const midAy = points[0].y + 25;  // a在下，放下面
+            ctx.fillText('a', midAx - 5, midAy);
+            
+            // 交换！你说："b应该在左边，c应该在右边" 不对... "就是现在的情况下b/c交换"
+            // 现在：左边 = b，斜边 = c → 交换后：左边 = c，斜边 = b
+            // c放到三角形里面，再左移5下移5 → 总共左移55，下移30
+            ctx.fillText('c', points[0].x - 20 - 10 - 10 - 10 - 5, (points[0].y + points[3].y)/2 + 5 + 5 + 5 + 10 + 5);
+            ctx.fillText('b', (points[1].x + points[2].x)/2 - 20, (points[1].y + points[2].y)/2 - 10);
+            
+            // 直角符号
+            drawRightAngle(points[0].x, points[0].y, 15);
+        }
+
+        function drawRightAngle(x, y, size) {
+            ctx.strokeStyle = '#222';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(x, y + size);
+            ctx.lineTo(x, y);
+            ctx.lineTo(x + size, y);
+            ctx.stroke();
+        }
+
+        function renderStep1(progress) {
+            clear();
+            // 要求：第一步先显示右下角的那个三角形
+            // 短直角边 a 在下，长直角边 b 在左，站着
+            // 直角在右下角，a向左水平在下，b向上竖直在左
+            // 整体从画布左侧开始画，留点边距
+            const offsetX = 60; // 左边留60像素边距
+            const leftStartX = offsetX;
+            // 整体长方形左上在(leftStartX, cy - b/2)，右下在(leftStartX + a, cy + b/2)
+            // 所以第一个三角形直角在右下，坐标：
+            const x0 = leftStartX + a;     // 右下角x坐标
+            const y0 = cy + b/2;           // 右下角y坐标，垂直居中
+            // flipX=true → a向左水平（在下）
+            // flipY=true → b向上竖直（在左）
+            // 斜边方向：左上 → 右下，就是 \ 方向！完美！
+            const points = drawRightTriangle(x0, y0, true, true);
+            
+            fillTriangle(points, colors.triangle1, progress);
+            if (progress > 0.95) {
+                labelSidesFirst(points);
+            }
+        }
+
+        function renderStep2(progress) {
+            // 第一步完整显示了右下角的三角形（第一个）
+            // 第二步放左上角的三角形（第二个）进来拼
+            renderStep1(1);
+            
+            // 整体从画布左侧开始
+            const offsetX = 60;
+            const leftStartX = offsetX;
+            
+            // 第二个三角形在左上角，直角顶点在左上角
+            // a向右水平在下，b向下竖直在左
+            // 斜边对斜边，拼成完整长方形
+            const x0 = leftStartX;         // 左上角x坐标
+            const y0 = cy - b/2;           // 左上角y坐标，垂直居中
+            // flipX=false → a向右水平，flipY=false → b向下竖直
+            const points = drawRightTriangle(x0, y0, false, false);
+            
+            fillTriangle(points, colors.triangle2, progress);
+            
+            // 外框轮廓，长方形整体：从(leftStartX, cy-b/2) 到 (leftStartX+a, cy+b/2) → 宽a，高b
+            ctx.strokeStyle = '#222';
+            ctx.lineWidth = 2;
+            ctx.globalAlpha = progress;
+            ctx.strokeRect(leftStartX - 2, cy - b/2 - 2, a, b + 4);
+            ctx.globalAlpha = 1;
+            
+            // 除了第一个三角形第一步，其他都不添加任何标签
+            // 第一个标签第一步已经画好了，这里不需要重复画了
+        }
+
+        function drawOriginalRect() {
+            // 画出原始长方形（第一步+第二步结果）
+            renderStep2(1);
+        }
+
+        function renderStep3(progress) {
+            // 第三步：已经有一个长方形，原地复制一份，叠在一起
+            renderStep2(1);
+            
+            // 第一个长方形起始就是这个位置，复制出来也在这里，完全重合
+            const offsetX = 60;
+            const leftStartX = offsetX;
+            
+            ctx.save();
+            
+            // 画第二个长方形，透明度渐变，稍微深色区分一下
+            ctx.globalAlpha = progress * 0.8;
+            // 第一个三角形（右下）
+            let points = drawRightTriangle(leftStartX + a, cy + b/2, true, true);
+            fillTriangle(points, '#2E7D32', 1);
+            // 第二个三角形（左上）
+            points = drawRightTriangle(leftStartX, cy - b/2, false, false);
+            fillTriangle(points, '#4CAF50', 1);
+            // 外框
+            ctx.strokeStyle = '#222';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(leftStartX - 2, cy - b/2 - 2, a, b + 4);
+
+            ctx.restore();
+        }
+
+        function renderStep4(progress) {
+            // 第四步：两个长方形都已经有了，一个原地，一个旋转
+            // 现在把复制出来那个，以它自己（也是原长方形）的右下角为轴
+            // 顺时针旋转90度，动画渐变
+            // 先把第三步叠在原地的深色长方形擦掉，用背景盖住，保留原来浅颜色的
+            renderStep2(1); // 重新画原来浅的，擦除深色
+            
+            const offsetX = 60;
+            const leftStartX = offsetX;
+            // 长方形：左上角 (leftStartX, cy - b/2)，右下角 (leftStartX+a, cy + b/2)
+            // 所以右下顶点坐标：就是 (leftStartX + a, cy + b/2)
+            const pivotX = leftStartX + a;      // 右下角x
+            const pivotY = cy + b/2;            // 右下角y（长方形顶点）
+            
+            ctx.save();
+            // 平移到旋转中心 → 旋转 → 平移回去
+            ctx.translate(pivotX, pivotY);
+            ctx.rotate(progress * Math.PI / 2); // 顺时针90度
+            ctx.translate(-pivotX, -pivotY);
+            
+            // 画出旋转后的长方形，深色显示
+            // 第一个三角形（右下）
+            let points = drawRightTriangle(leftStartX + a, cy + b/2, true, true);
+            fillTriangle(points, '#2E7D32', 0.9); // 深绿色显示旋转的那个
+            // 第二个三角形（左上）
+            points = drawRightTriangle(leftStartX, cy - b/2, false, false);
+            fillTriangle(points, '#388E3C', 0.9);
+            // 外框
+            ctx.strokeStyle = '#222';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(leftStartX - 2, cy - b/2 - 2, a, b + 4);
+            
+            ctx.restore();
+            
+            // 不显示旋转中心标注，保持画面干净
+        }
+
+        function renderStep5(progress) {
+            // 第五步：前四步已经完成，直接画最终状态，只给正方形加动画
+            renderStep4(1); // 第四步直接画完，不重播动画
+            
+            // 计算正方形位置：旋转90度后，缺口在哪里？
+            // 原长方形：leftStartX(60), 高b，宽a，旋转后：
+            // 正方形边长 s = b - a，因为 b > a
+            const offsetX = 60;
+            const s = b - a; // 边长
+            if (s <= 0) {
+                // 如果a > b提示一下，不过我们设定 b > a
+                console.log('Warning: b should be longer than a');
+                return;
+            }
+            
+            // 正方形左上角坐标：
+            // 旋转后的长方形从 (offsetX, cy - b/2) 开始，旋转后向上延伸
+            // 旋转后，长方形竖直方向长度是a，所以顶部从 cy - b/2 到 cy - b/2 + a
+            // 右边是 x = offsetX + a，所以正方形从 (offsetX + a, cy - b/2) 开始，边长 s
+            const squareX = offsetX + a;
+            const squareY = cy - b/2;
+            const squareW = s;
+            const squareH = s;
+            
+            // 渐显正方形
+            ctx.globalAlpha = progress;
+            ctx.fillStyle = colors.squareInner;
+            ctx.fillRect(squareX, squareY, squareW, squareH);
+            // 边框
+            ctx.strokeStyle = '#222';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(squareX, squareY, squareW, squareH);
+            ctx.globalAlpha = 1;
+            
+            // 标注边长
+            if (progress > 0.95) {
+                ctx.fillStyle = colors.text;
+                ctx.font = 'bold 16px Arial';
+                ctx.fillText(`b - a`, squareX + 12, squareY + s/2 + 5);
+            }
+        }
+
+        function renderStep6(progress) {
+            // 第六步：前5步完成，现在处理最早那个第一个三角形
+            // 把它以"上面那个顶点"为中心，顺时针旋转270度
+            // 最早的第一个三角形：直角在 (leftStartX + a, cy + b/2)
+            // 它的上面那个顶点就是：(leftStartX + a, cy + b/2 - b) = (leftStartX+a, cy - b/2)
+            // 就是原长方形左上角顶点，对吗？第一个三角形三个顶点：
+            // 直角(右下): (x0,y0) = (leftStartX+a, cy+b/2)
+            // a端点(左下): (leftStartX, cy+b/2)
+            // b端点(上): (leftStartX+a, cy+b/2 - b) = (leftStartX+a, cy - b/2) → 这就是"上面那个顶点"
+            renderStep5(1); // 前面都直接画完，包含原来的标签
+
+            const offsetX = 60;
+            const leftStartX = offsetX;
+            // 旋转中心：第一个三角形上面那个顶点，向左移动a边长
+            // 原来 pivotX = leftStartX + a，左移a → 就是 leftStartX
+            const pivotX = leftStartX;       // 向左移动一个a边长
+            const pivotY = cy - b/2;         // y坐标还是上面那个水平
+            // 顺时针旋转 270度，Canvas中角度：+ 270度（正角度顺时针）
+            const angleRad = progress * (270 * Math.PI / 180);
+            
+            ctx.save();
+            
+            // 策略：我们只需要在原有基础上，把第一个三角形"移走" → 先把长方形背景擦出来，但是保留长方形外面的标签
+            // 原来整个长方形外框都在，只把第一个三角形的填充给擦掉，保留外框和标签
+            ctx.beginPath();
+            ctx.fillStyle = '#fff';
+            // 只填充长方形内部，但是不碰长方形外面（标签就在外面？不，c标签在三角形内部
+            // 我们重新画长方形背景，保留外框，只把原来第一个三角形填白
+            ctx.fillRect(offsetX - 1, cy - b/2 - 1, a + 2, b + 2);
+            // 重新画第二个三角形（左上那个）保留（它本来就在这里）
+            const points2 = drawRightTriangle(leftStartX, cy - b/2, false, false);
+            fillTriangle(points2, colors.triangle2, 1);
+            ctx.strokeStyle = '#222';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(offsetX - 2, cy - b/2 - 2, a, b + 4); // 外框保留
+
+            // 现在重画标签，因为标签被我们填白盖住了，重新画上去 → 标签就留在原地了！
+            // 原来第一步画的第一个三角形，它的标签我们重画一遍，就保留住了
+            ctx.fillStyle = colors.text;
+            ctx.font = 'bold 18px Arial';
+            // 原来第一个三角形points，重新算一遍
+            const originalPoints = [
+                {x: leftStartX, y: cy + b/2},      // 左下，a端
+                {x: leftStartX + a, y: cy + b/2},  // 右下直角
+                {x: leftStartX + a, y: cy - b/2}   // 右上，b端
+            ];
+            // 重画标签，位置不变 → 留在原地
+            // a边：水平短边，标注在下
+            const midAx = (originalPoints[0].x + originalPoints[1].x) / 2;
+            const midAy = originalPoints[0].y + 25;
+            ctx.fillText('a', midAx - 5, midAy);
+            // b和c交换位置，c放到三角形里面左移55下移30
+            ctx.fillText('c', originalPoints[1].x - 20 - 10 - 10 - 10 - 5, (originalPoints[1].y + originalPoints[2].y)/2 + 5 + 5 + 5 + 10 + 5);
+            ctx.fillText('b', (originalPoints[1].x + originalPoints[2].x)/2 - 20, (originalPoints[1].y + originalPoints[2].y)/2 - 10);
+            // 直角符号
+            drawRightAngle(originalPoints[1].x, originalPoints[1].y, 15);
+
+            // 现在旋转画出第一个三角形，动画，不添加新标签
+            ctx.translate(pivotX, pivotY);
+            ctx.rotate(angleRad); // 顺时针 270度 * progress
+            ctx.translate(-pivotX, -pivotY);
+
+            // 画第一个三角形，深一点颜色，原始坐标不变，画布已经旋转了
+            const points1 = drawRightTriangle(leftStartX + a, cy + b/2, true, true);
+            fillTriangle(points1, '#2E7D32', 0.9);
+            // 不添加新标签，我们已经重画了原标签留在原地
+            ctx.restore();
+            
+            // 不显示旋转中心标注，保持画面干净
+        }
+
+        function renderStep7(progress) {
+            // 第七步：将确认好的三角形以红点为中心，逆时针旋转270度
+            renderStep6(1); // 先画好前六步所有内容
+
+            const offsetX = 60;
+            const leftStartX = offsetX;
+            const s = b - a;
+
+            // 旋转中心就是红点，位置正确：向下 (b-a)，向右 a
+            const pivotX = leftStartX + b + a;        // 向右 a
+            const pivotY = cy - b/2 + (b - a);       // 向下 (b-a)
+
+            // 三个顶点原始位置（旋转前）：
+            // p1: 旋转中心（上面顶角）→ (pivotX, pivotY)
+            // p2: 向下a → 直角顶点 → (pivotX, pivotY + a)
+            // p3: 向下a再向左b → 第三点 → (pivotX - b, pivotY + a)
+            // 直角顶点在 p2
+
+            // 我们需要：
+            // 1. 擦除原来位置的这个三角形（因为它原来就在这里）
+            // 2. 以 pivotX, pivotY 为旋转中心，逆时针旋转 270度
+            // 3. 在旋转后的新位置画出这个三角形，带动画渐变
+
+            ctx.save();
+
+            // 只精确擦除我们目标三角形这三个点围成的区域，不碰任何其他图形
+            // 目标三角形就是我们要旋转的这一块，它本身是：
+            // (pivotX, pivotY) → (pivotX, pivotY+a) → (pivotX-b, pivotY+a)
+            // 直接用白色填充这个三角形区域就行，不碰外面
+            ctx.beginPath();
+            ctx.moveTo(pivotX, pivotY);
+            ctx.lineTo(pivotX, pivotY + a);
+            ctx.lineTo(pivotX - b, pivotY + a);
+            ctx.closePath();
+            ctx.fillStyle = '#fff';
+            ctx.fill();
+
+            // 检查是否擦到了中间正方形，如果擦到了就恢复它
+            const squareX = leftStartX + a;
+            const squareY = cy - b/2;
+            const squareW = s;
+            // 中间正方形右边有没有和擦除区域重叠？
+            if (squareX + squareW > pivotX - b) {
+                ctx.fillStyle = colors.squareInner;
+                ctx.fillRect(squareX, squareY, squareW, squareW);
+                ctx.strokeStyle = '#222';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(squareX, squareY, squareW, squareW);
+                ctx.fillStyle = colors.text;
+                ctx.font = 'bold 16px Arial';
+                ctx.fillText(`b - a`, squareX + 12, squareY + s/2 + 5);
+            }
+
+            // 逆时针旋转270度 → Canvas中逆时针是负角度
+            // 270度逆时针 = -270度 = 90度顺时针
+            const angleRad = progress * (-270 * Math.PI / 180);
+
+            // 平移 + 旋转
+            ctx.translate(pivotX, pivotY);
+            ctx.rotate(angleRad);
+            ctx.translate(-pivotX, -pivotY);
+
+            // 在旋转后的画布上画出这个三角形，用深绿色
+            // 三个顶点我们已经知道，直接连线填充
+            ctx.beginPath();
+            ctx.moveTo(pivotX, pivotY);
+            ctx.lineTo(pivotX, pivotY + a);
+            ctx.lineTo(pivotX - b, pivotY + a);
+            ctx.closePath();
+            ctx.fillStyle = '#2E7D32';
+            ctx.fill();
+            ctx.strokeStyle = '#222';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // 不添加标签，只保留第一个三角形初始的标签
+            ctx.restore();
+
+            // 不显示旋转中心标注，保持画面干净
+        }
+
+        function renderStep8(progress) {
+            // 第八步：显示第一行公式 (b-a)^2 + 4*(1/2)ab = c^2
+            // 放在大正方形下方居中
+            renderStep7(1); // 第七步图形已经完成，保留图形
+
+            const centerX = canvas.width / 2;
+            const formulaY = cy + c/2 + 60; // 在弦图下方
+
+            ctx.save();
+            ctx.fillStyle = colors.text;
+            ctx.font = 'bold 28px Arial';
+            ctx.textAlign = 'center';
+
+            // 第一行公式，透明度渐变显示，Canvas不支持\frac，用普通写法
+            ctx.globalAlpha = progress;
+            ctx.fillText('(b - a)² + 4 × (1/2)ab = c²', centerX, formulaY);
+
+            ctx.restore();
+        }
+
+        function renderStep9(progress) {
+            // 第九步：显示第二行公式 a² - 2ab + b² + 2ab = c²
+            renderStep8(1); // 保留第一行公式
+
+            const centerX = canvas.width / 2;
+            const formula1Y = cy + c/2 + 60;
+            const formula2Y = formula1Y + 40; // 第二行在第一行下方
+
+            ctx.save();
+            ctx.fillStyle = colors.text;
+            ctx.font = 'bold 28px Arial';
+            ctx.textAlign = 'center';
+
+            // 第二行公式，透明度渐变显示
+            ctx.globalAlpha = progress;
+            ctx.fillText('a² - 2ab + b² + 2ab = c²', centerX, formula2Y);
+
+            ctx.restore();
+        }
+
+        function renderStep10(progress) {
+            // 第十步：显示结论 a² + b² = c²
+            renderStep9(1); // 保留前两行公式
+
+            const centerX = canvas.width / 2;
+            const formula1Y = cy + c/2 + 60;
+            const formula3Y = formula1Y + 80; // 第三行在第二行下方
+
+            ctx.save();
+            ctx.fillStyle = '#1976D2'; // 蓝色突出显示结论
+            ctx.font = 'bold 32px Arial';
+            ctx.textAlign = 'center';
+
+            // 第三行公式，透明度渐变显示
+            ctx.globalAlpha = progress;
+            ctx.fillText('a² + b² = c²', centerX, formula3Y);
+
+            ctx.restore();
+        }
+
+        // ========================================
+
+        function render(step, progress) {
+            updateStepText();
+            if (step === 0) {
+                clear();
+            } else if (step === 1) {
+                renderStep1(progress);
+            } else if (step === 2) {
+                renderStep2(progress);
+            } else if (step === 3) {
+                renderStep3(progress);
+            } else if (step === 4) {
+                renderStep4(progress);
+            } else if (step === 5) {
+                renderStep5(progress);
+            } else if (step === 6) {
+                renderStep6(progress);
+            } else if (step === 7) {
+                renderStep7(progress);
+            } else if (step === 8) {
+                renderStep8(progress);
+            } else if (step === 9) {
+                renderStep9(progress);
+            } else if (step >= 10) {
+                renderStep10(progress);
+            }
+        }
+
+        function animateToStep(targetStep) {
+            if (animationId) {
+                cancelAnimationFrame(animationId);
+            }
+            
+            const startTime = performance.now();
+            const duration = 1000;
+            // formula div已经删除，不需要处理class
+
+            function animate(now) {
+                const elapsed = now - startTime;
+                let progress = Math.min(elapsed / duration, 1);
+                progress = 1 - Math.pow(1 - progress, 3); // ease out
+                
+                render(targetStep, progress);
+
+                if (progress < 1) {
+                    animationId = requestAnimationFrame(animate);
+                } else {
+                    currentStep = targetStep;
+                    // formula div已经删除，不需要处理class
+                    animationId = null;
+                }
+            }
+
+            animationId = requestAnimationFrame(animate);
+        }
+
+        function restart() {
+            currentStep = 0;
+            // formula div已经删除，不需要处理class
+            render(0, 1);
+            updateStepText();
+        }
+
+        function nextStep() {
+            if (currentStep < maxStep) {
+                animateToStep(currentStep + 1);
+            }
+            // 最后一步做完就停，不循环
+        }
+
+        let autoTimer = null;
+
+        // 删除了按钮，自动开始，自动下一步
+        // 动画完成后自动下一步
+        const originalAnimateToStep = animateToStep;
+        animateToStep = function(targetStep) {
+            originalAnimateToStep(targetStep);
+            // 设置定时器自动下一步
+            if (autoTimer) clearTimeout(autoTimer);
+            autoTimer = setTimeout(() => {
+                if (currentStep < maxStep) {
+                    nextStep();
+                }
+            }, 1000 + 3000); // 动画1秒 + 停留3秒
+        };
+
+        // 初始化
+        restart();
+        setTimeout(() => {
+            nextStep();
+        }, 800);
+    </script>
+</body>
+</html>
